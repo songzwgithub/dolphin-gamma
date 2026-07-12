@@ -45,6 +45,7 @@ def run_wrapped_phase_sequential(
     shp_alpha: float = 0.05,
     shp_nslc: Optional[int] = None,
     use_evd: bool = False,
+    use_slc_amp: bool = False,
     beta: float = 0.00,
     zero_correlation_threshold: float = 0.0,
     similarity_nearest_n: int | None = None,
@@ -139,7 +140,7 @@ def run_wrapped_phase_sequential(
                 cur_phase_files = [phase_file_map[str(f)] for f in real_slc_files]
                 cur_phase_vrt = VRTStack(
                     cur_phase_files,
-                    outfile=output_folder / f"{start_end}.flat_earth_phase.vrt",
+                    outfile=output_folder / f"{start_end}.simulated_geometric_phase.vrt",
                     sort_files=False,
                     subdataset=phase_vrt_stack.subdataset,
                 )
@@ -153,6 +154,7 @@ def run_wrapped_phase_sequential(
                 half_window=half_window,
                 strides=strides,
                 use_evd=use_evd,
+                use_slc_amp=use_slc_amp,
                 beta=beta,
                 zero_correlation_threshold=zero_correlation_threshold,
                 mask_file=mask_file,

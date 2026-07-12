@@ -16,7 +16,7 @@ from opera_utils import get_dates, make_nodata_mask
 
 from dolphin import Bbox, Filename, interferogram, masking, ps
 from dolphin._log import log_runtime, setup_logging
-from dolphin.io import PhaseCorrectedStackReader, VRTStack
+from dolphin.io import VRTStack
 from dolphin.utils import get_nearest_date_idx
 from dolphin.workflows import UnwrapMethod
 
@@ -109,15 +109,15 @@ def run(
     logger.info("Running wrapped phase estimation in %s", work_dir)
 
     input_file_list = cfg.cslc_file_list
-    phase_file_list = cfg.flat_earth_phase_file_list
-    if not phase_file_list and cfg.auto_gamma_flat_earth:
-        phase_file_list = _maybe_generate_gamma_sim_orb(
+    simulated_phase_file_list = cfg.flat_earth_phase_file_list
+    if not simulated_phase_file_list and cfg.auto_gamma_flat_earth:
+        simulated_phase_file_list = _maybe_generate_gamma_sim_orb(
             input_file_list=input_file_list,
             date_fmt=cfg.input_options.cslc_date_fmt,
             hgt_file=cfg.gamma_hgt_file,
-            reference_date=cfg.gamma_flat_earth_reference_date,
+            reference_date=cfg.gamma_sim_orb_reference_date,
             work_directory=cfg.work_directory,
-            scratch_dir=cfg.gamma_flat_earth_scratch_dir,
+            scratch_dir=cfg.gamma_sim_orb_scratch_dir,
         )
 
     # #############################################
@@ -130,18 +130,14 @@ def run(
         outfile=cfg.work_directory / "slc_stack.vrt",
     )
 
-    phase_vrt_stack: Optional[VRTStack] = None
-    corrected_reader = vrt_stack
-    if phase_file_list:
-        phase_vrt_stack = VRTStack(
-            phase_file_list,
-            # Flat-earth phase rasters are typically plain rasters/VRTs.
+    simulated_phase_vrt_stack: Optional[VRTStack] = None
+    if simulated_phase_file_list:
+        simulated_phase_vrt_stack = VRTStack(
+            simulated_phase_file_list,
+            # GAMMA sim_orb rasters are plain real-valued phase rasters.
             # Do not force the SLC subdataset setting onto this stack.
             subdataset=None,
-            outfile=cfg.work_directory / "flat_earth_phase_stack.vrt",
-        )
-        corrected_reader = PhaseCorrectedStackReader(
-            vrt_stack, phase_vrt_stack, phase_sign=cfg.gamma_phase_sign
+            outfile=cfg.work_directory / "simulated_geometric_phase_stack.vrt",
         )
 
     # Mark any files beginning with "compressed" as compressed
@@ -188,7 +184,7 @@ def run(
         # pipeline to reduce idle time when storage latency is high.
         ps_io_workers = max(1, max_workers)
         ps.create_ps(
-            # PS selection is amplitude-based only, so flat-earth phase correction
+            # PS selection is amplitude-based only, so simulated geometric/reference phase correction
             # does not change the result and only adds avoidable read/compute cost.
             reader=vrt_stack,
             like_filename=vrt_stack.outfile,
@@ -266,7 +262,7 @@ def run(
             similarity_files,
         ) = sequential.run_wrapped_phase_sequential(
             slc_vrt_stack=vrt_stack,
-            phase_vrt_stack=phase_vrt_stack,
+            phase_vrt_stack=simulated_phase_vrt_stack,
             phase_sign=cfg.gamma_phase_sign,
             output_folder=pl_path,
             ministack_size=cfg.phase_linking.ministack_size,
@@ -275,6 +271,7 @@ def run(
             half_window=cfg.phase_linking.half_window.model_dump(),
             strides=strides_dict,
             use_evd=cfg.phase_linking.use_evd,
+            use_slc_amp=cfg.phase_linking.use_slc_amp,
             beta=cfg.phase_linking.beta,
             zero_correlation_threshold=cfg.phase_linking.zero_correlation_threshold,
             mask_file=mask_filename,
@@ -407,19 +404,37 @@ def _maybe_generate_gamma_sim_orb(
             msg = f"Required GAMMA command not found in PATH: {cmd}"
             raise RuntimeError(msg)
 
-    scratch = scratch_dir or (work_directory / "gamma_flat_earth")
+    if scratch_dir is not None:
+        scratch = scratch_dir
+    else:
+        new_scratch = work_directory / "gamma_sim_orb"
+        legacy_scratch = work_directory / "gamma_flat_earth"
+        if new_scratch.exists():
+            scratch = new_scratch
+        elif legacy_scratch.exists():
+            logger.info("Reusing legacy GAMMA sim_orb directory %s", legacy_scratch)
+            scratch = legacy_scratch
+        else:
+            scratch = new_scratch
     scratch.mkdir(parents=True, exist_ok=True)
-    log_file = scratch / "gamma_flat_earth.log"
+    log_file = scratch / "gamma_sim_orb.log"
 
     dates = [gi.date_str for gi in gamma_inputs]
     ref_date = reference_date or dates[0]
     if ref_date not in dates:
-        msg = f"Requested gamma_flat_earth_reference_date {ref_date} not in inputs"
+        msg = f"Requested gamma_sim_orb_reference_date {ref_date} not in inputs"
         raise ValueError(msg)
 
     ref_idx = dates.index(ref_date)
     ref_par = gamma_inputs[ref_idx].slc_par
     xsize, ysize = _read_gamma_par_size(ref_par)
+    for gi in gamma_inputs:
+        current_size = _read_gamma_par_size(gi.slc_par)
+        if current_size != (xsize, ysize):
+            raise ValueError(
+                "All GAMMA RSLC parameter files must have identical dimensions: "
+                f"reference={(xsize, ysize)}, {gi.slc_par}={current_size}"
+            )
     expected_nbytes = xsize * ysize * 4
 
     # Fast path: if all simulated phase files already exist with expected size,
@@ -470,7 +485,7 @@ def _maybe_generate_gamma_sim_orb(
                     gi=gi,
                     off_par=off_par,
                     sim_orb=sim_orb,
-                    log_file=scratch / f"gamma_flat_earth_{gi.date_str}.log",
+                    log_file=scratch / f"gamma_sim_orb_{gi.date_str}.log",
                 ): sim_orb
                 for gi, off_par, sim_orb, _sim_orb_vrt in to_run
             }
@@ -500,7 +515,7 @@ def _maybe_generate_gamma_sim_orb(
     # Write a short summary pointer to per-date logs.
     with log_file.open("a", encoding="utf-8") as fid:
         for gi, _off_par, sim_orb, _sim_orb_vrt in jobs:
-            fid.write(f"[ok] {sim_orb.name} (details: gamma_flat_earth_{gi.date_str}.log)\n")
+            fid.write(f"[ok] {sim_orb.name} (details: gamma_sim_orb_{gi.date_str}.log)\n")
 
     logger.info("Auto-generated %d GAMMA sim_orb files", len(sim_orb_vrts))
     return sim_orb_vrts
@@ -509,7 +524,7 @@ def _maybe_generate_gamma_sim_orb(
 def _is_complete_binary_file(path: Path, expected_nbytes: int) -> bool:
     if not path.exists():
         return False
-    return path.stat().st_size >= expected_nbytes
+    return path.stat().st_size == expected_nbytes
 
 
 def _run_gamma_sim_orb_job(

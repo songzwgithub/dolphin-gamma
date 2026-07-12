@@ -110,6 +110,14 @@ class PhaseLinkingOptions(BaseModel, extra="forbid"):
         False, description="Use EVD on the coherence instead of using the EMI algorithm"
     )
 
+    use_slc_amp: bool = Field(
+        False,
+        description=(
+            "Use the decimated original input SLC magnitude in phase-linked SLC "
+            "outputs. If False, phase-linked SLC outputs have unit magnitude."
+        ),
+    )
+
     beta: float = Field(
         0.00,
         description=(

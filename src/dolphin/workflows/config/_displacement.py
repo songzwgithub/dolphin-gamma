@@ -138,7 +138,7 @@ class DisplacementWorkflow(WorkflowBase):
     ] = Field(
         default_factory=list,
         description=(
-            "Optional list of flat-earth phase rasters (radians), one per input SLC."
+            "Optional list of GAMMA simulated geometric/reference phase rasters (radians), one per input SLC."
             " If provided, Dolphin applies exp(1j * phase) to each SLC on-the-fly"
             " during reading, avoiding intermediate corrected SLC files."
         ),
@@ -160,7 +160,7 @@ class DisplacementWorkflow(WorkflowBase):
     gamma_flat_earth_reference_date: Optional[str] = Field(
         None,
         description=(
-            "Reference date used for GAMMA flat-earth simulation."
+            "Reference date used for GAMMA simulated geometric/reference phase."
             " If None, uses the first sorted input SLC date."
         ),
     )
@@ -168,7 +168,7 @@ class DisplacementWorkflow(WorkflowBase):
         None,
         description=(
             "Directory for GAMMA intermediate files (.off, .sim_orb, logs)."
-            " If None, defaults to <work_directory>/gamma_flat_earth."
+            " If None, defaults to <work_directory>/gamma_sim_orb, while an existing legacy <work_directory>/gamma_flat_earth directory is reused."
         ),
     )
     gamma_phase_sign: Literal[1, -1] = Field(
@@ -309,7 +309,10 @@ class DisplacementWorkflow(WorkflowBase):
                         f"with format {date_fmt}: {f}"
                     )
                     raise ValueError(msg)
-                d = dates[0]
+                # GAMMA sim_orb filenames normally contain
+                # <reference_date>_<secondary_date>; match using the secondary
+                # date. One-date phase files remain supported.
+                d = dates[1] if len(dates) >= 2 else dates[0]
                 if d in phase_by_date:
                     msg = f"Duplicate phase file date {d} for {f}"
                     raise ValueError(msg)

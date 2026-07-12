@@ -59,6 +59,7 @@ def run_wrapped_phase_single(
     beta: float = 0.00,
     zero_correlation_threshold: float = 0.0,
     use_evd: bool = False,
+    use_slc_amp: bool = False,
     mask_file: Optional[Filename] = None,
     ps_mask_file: Optional[Filename] = None,
     amp_mean_file: Optional[Filename] = None,
@@ -277,7 +278,7 @@ def run_wrapped_phase_single(
                 avg_mag=amp_mean[in_rows, in_cols] if amp_mean is not None else None,
                 first_real_slc_idx=ministack.first_real_slc_idx,
                 compute_crlb=write_crlb,
-                use_slc_amp=True,
+                use_slc_amp=use_slc_amp,
             )
         except PhaseLinkRuntimeError as e:
             # note: this is a warning instead of info, since it should
