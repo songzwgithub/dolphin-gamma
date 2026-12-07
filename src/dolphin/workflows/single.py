@@ -50,7 +50,7 @@ class OutputFile:
 def run_wrapped_phase_single(
     *,
     vrt_stack: VRTStack,
-    phase_vrt_stack: Optional[VRTStack] = None,
+    phase_vrt_stack: Optional[io.StackReader] = None,
     phase_sign: int = 1,
     ministack: MiniStackInfo,
     output_folder: Filename,

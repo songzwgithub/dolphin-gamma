@@ -1097,8 +1097,12 @@ class PhaseCorrectedStackReader(StackReader):
         if not np.any(to_correct):
             return np.asarray(slc_block)
 
-        out = np.asarray(slc_block).copy()
         phase_band_idxs = band_idxs[to_correct] - self.start_idx
+        apply = getattr(self.phase_stack, "apply_to_block", None)
+        if apply is not None:
+            return apply(slc_block, phase_band_idxs, np.flatnonzero(to_correct),
+                         rows, cols, self.phase_sign)
+        out = np.asarray(slc_block).copy()
         phase = np.stack(
             [
                 np.asarray(self.phase_stack[int(phase_idx), rows, cols])

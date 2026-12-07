@@ -32,6 +32,7 @@ def run_wrapped_phase_sequential(
     *,
     slc_vrt_stack: VRTStack,
     phase_vrt_stack: Optional[VRTStack] = None,
+    height_phase_options: Optional[dict] = None,
     phase_sign: int = 1,
     output_folder: Path,
     ministack_size: int,
@@ -68,18 +69,16 @@ def run_wrapped_phase_sequential(
         strides = {"x": 1, "y": 1}
     output_folder.mkdir(parents=True, exist_ok=True)
     input_file_list = slc_vrt_stack.file_list
+    if phase_vrt_stack is not None and height_phase_options is not None:
+        raise ValueError("Choose either full-resolution phase or height-phase cache")
+    is_compressed = ["compressed" in str(f).lower() for f in slc_vrt_stack.file_list]
+    real_files = [f for f, comp in zip(input_file_list, is_compressed, strict=True) if not comp]
     phase_file_map: dict[str, Filename] = {}
     if phase_vrt_stack is not None:
-        phase_file_map = {
-            str(slc): phase
-            for slc, phase in zip(
-                slc_vrt_stack.file_list,
-                phase_vrt_stack.file_list,
-                strict=True,
-            )
-        }
-
-    is_compressed = ["compressed" in str(f).lower() for f in slc_vrt_stack.file_list]
+        phase_files = phase_vrt_stack.file_list
+        # Accept legacy all-band lists or the preferred real-only lists.
+        matching_slcs = input_file_list if len(phase_files) == len(input_file_list) else real_files
+        phase_file_map = {str(slc): phase for slc, phase in zip(matching_slcs, phase_files, strict=True)}
     input_dates = _get_input_dates(input_file_list, is_compressed, cslc_date_fmt)
 
     ministack_planner = MiniStackPlanner(
@@ -134,8 +133,12 @@ def run_wrapped_phase_sequential(
                 subdataset=slc_vrt_stack.subdataset,
             )
 
-            cur_phase_vrt: Optional[VRTStack] = None
-            if phase_vrt_stack is not None:
+            cur_phase_vrt: Optional[io.StackReader] = None
+            if height_phase_options is not None:
+                from dolphin.io._gamma_phase import HeightCorrectedPhaseReader
+                real_slc_files = cur_files[ministack.first_real_slc_idx:]
+                cur_phase_vrt = HeightCorrectedPhaseReader.from_cache(real_slc_files, **height_phase_options)
+            elif phase_vrt_stack is not None:
                 real_slc_files = cur_files[ministack.first_real_slc_idx :]
                 cur_phase_files = [phase_file_map[str(f)] for f in real_slc_files]
                 cur_phase_vrt = VRTStack(
@@ -172,6 +175,7 @@ def run_wrapped_phase_sequential(
                 max_workers=max_workers,
                 **tqdm_kwargs,
             )
+            del cur_phase_vrt
 
         (
             cur_output_files,
