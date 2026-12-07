@@ -115,9 +115,9 @@ def run(
             input_file_list=input_file_list,
             date_fmt=cfg.input_options.cslc_date_fmt,
             hgt_file=cfg.gamma_hgt_file,
-            reference_date=cfg.gamma_sim_orb_reference_date,
+            reference_date=cfg.gamma_flat_earth_reference_date,
             work_directory=cfg.work_directory,
-            scratch_dir=cfg.gamma_sim_orb_scratch_dir,
+            scratch_dir=cfg.gamma_flat_earth_scratch_dir,
         )
 
     # #############################################
